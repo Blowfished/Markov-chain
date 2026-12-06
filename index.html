@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Markov Chain Visualizer</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="page">
+    <header class="site-header">
+      <div class="header-inner">
+        <div class="header-title-group">
+          <h1>Markov Chain Visualizer</h1>
+          <p class="subtitle">
+            Enter a sequence of states, numbers, or an English sentence to estimate a first-order Markov chain, inspect transition matrices, compute state distributions, explore the state graph, and simulate random walks.
+          </p>
+        </div>
+        <button
+          type="button"
+          id="theme-toggle-btn"
+          class="btn btn-secondary theme-toggle"
+          aria-pressed="false"
+          aria-label="Switch to dark mode"
+        >
+          <span id="theme-toggle-icon" aria-hidden="true">&#9790;</span>
+          <span id="theme-toggle-label">Dark mode</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- Input Section -->
+      <section class="card input-card" aria-labelledby="input-heading">
+        <div class="card-header card-header-row">
+          <div>
+            <h2 id="input-heading">Observed State Sequence</h2>
+            <p id="input-helper" class="helper-text">
+              Separate states with commas, spaces, or newlines. State names are case-sensitive and may be multi-character (e.g. <code>sunny, rainy</code>).
+            </p>
+          </div>
+          <div class="mode-switch" role="group" aria-label="Input mode">
+            <button
+              type="button"
+              id="mode-sequence-btn"
+              class="mode-btn is-active"
+              aria-pressed="true"
+            >
+              Sequence mode
+            </button>
+            <button
+              type="button"
+              id="mode-numbers-btn"
+              class="mode-btn"
+              aria-pressed="false"
+            >
+              Numbers mode
+            </button>
+            <button
+              type="button"
+              id="mode-sentence-btn"
+              class="mode-btn"
+              aria-pressed="false"
+            >
+              Sentence mode
+            </button>
+          </div>
+        </div>
+
+        <div id="number-options" class="mode-options" hidden>
+          <span class="options-label">Parsing:</span>
+          <label class="radio-label">
+            <input type="radio" name="number-parse-mode" value="auto" checked>
+            <span>Auto (separated numbers or digit stream)</span>
+          </label>
+          <label class="radio-label">
+            <input type="radio" name="number-parse-mode" value="separated">
+            <span>Separated numbers</span>
+          </label>
+          <label class="radio-label">
+            <input type="radio" name="number-parse-mode" value="digits">
+            <span>Individual digits (0&ndash;9)</span>
+          </label>
+        </div>
+
+        <div id="sentence-options" class="mode-options" hidden>
+          <label class="checkbox-label">
+            <input type="checkbox" id="sentence-ignore-case" checked>
+            <span>Ignore case (convert letters to lowercase)</span>
+          </label>
+          <label class="checkbox-label">
+            <input type="checkbox" id="sentence-include-spaces">
+            <span>Include spaces between words (<code>&#9251;</code>)</span>
+          </label>
+        </div>
+
+        <label class="sr-only" for="sequence-input">State sequence</label>
+        <textarea
+          id="sequence-input"
+          rows="4"
+          spellcheck="false"
+          placeholder="Example: a,b,c,g,e,d,c,f,a,a,d,b,c  or  sunny, rainy, cloudy, sunny"
+        ></textarea>
+
+        <div class="input-actions">
+          <div class="button-group">
+            <button type="button" id="generate-btn" class="btn btn-primary">Generate</button>
+            <button type="button" id="example-btn" class="btn btn-secondary">Load example</button>
+            <button type="button" id="clear-btn" class="btn btn-ghost">Clear</button>
+          </div>
+          <span class="shortcut-hint">Tip: Press Ctrl/Cmd + Enter to generate</span>
+        </div>
+
+        <div id="input-error" class="alert alert-error" role="alert" hidden></div>
+      </section>
+
+      <!-- Results Section -->
+      <div id="results-section" class="results-stack" hidden>
+        <!-- Summary -->
+        <section class="card summary-card" aria-labelledby="summary-heading">
+          <div class="card-header">
+            <h2 id="summary-heading">Summary</h2>
+          </div>
+
+          <div class="stats-grid">
+            <div class="stat-box">
+              <span class="stat-label">States</span>
+              <span id="stat-states" class="stat-value">0</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Transitions</span>
+              <span id="stat-transitions" class="stat-value">0</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Observations</span>
+              <span id="stat-observations" class="stat-value">0</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">No-Outgoing States</span>
+              <span id="stat-terminal" class="stat-value">0</span>
+            </div>
+          </div>
+
+          <div id="terminal-notice" class="alert alert-warning" hidden></div>
+        </section>
+
+        <!-- Directed Graph -->
+        <section class="card graph-card" aria-labelledby="graph-heading">
+          <div class="card-header card-header-row">
+            <div>
+              <h2 id="graph-heading">Transition Graph</h2>
+              <p class="helper-text">
+                Directed edges are labelled with transition probabilities. Drag any node to reposition it.
+              </p>
+            </div>
+            <div class="graph-controls">
+              <button type="button" id="reset-layout-btn" class="btn btn-secondary btn-sm">Reset layout</button>
+            </div>
+          </div>
+
+          <div class="graph-legend" aria-label="Graph legend">
+            <span class="legend-item">
+              <span class="legend-swatch swatch-normal" aria-hidden="true"></span>
+              State with outgoing transitions
+            </span>
+            <span class="legend-item">
+              <span class="legend-swatch swatch-terminal" aria-hidden="true"></span>
+              No outgoing transitions
+            </span>
+          </div>
+
+          <div class="graph-stage">
+            <svg
+              id="markov-graph"
+              class="markov-svg"
+              role="img"
+              aria-label="Markov chain directed state transition graph"
+            ></svg>
+          </div>
+        </section>
+
+        <!-- Transition Count Matrix -->
+        <section class="card matrix-card" aria-labelledby="count-matrix-heading">
+          <div class="card-header">
+            <h2 id="count-matrix-heading">Transition Count Matrix</h2>
+            <p class="helper-text">
+              Rows represent the current state (<strong>From</strong>) and columns represent the next state (<strong>To</strong>).
+            </p>
+          </div>
+          <div id="count-matrix-container" class="table-scroll" tabindex="0" aria-label="Transition count matrix"></div>
+        </section>
+
+        <!-- Transition Probability Matrix -->
+        <section class="card matrix-card" aria-labelledby="prob-matrix-heading">
+          <div class="card-header">
+            <h2 id="prob-matrix-heading">Transition Probability Matrix</h2>
+            <p class="helper-text">
+              Estimated as <code>count(i &rarr; j) / total outgoing transitions from i</code>. Hover any cell for exact fraction.
+            </p>
+          </div>
+          <div id="prob-matrix-container" class="table-scroll" tabindex="0" aria-label="Transition probability matrix"></div>
+        </section>
+
+        <!-- State Distribution -->
+        <section class="card distribution-card" aria-labelledby="dist-heading">
+          <div class="card-header">
+            <h2 id="dist-heading">State Distribution</h2>
+            <p class="helper-text">
+              Compute the probability distribution over states at each step using <code>v<sub>n</sub> = v<sub>0</sub> &middot; P<sup>n</sup></code> (row vector multiplied by the transition matrix). If a state has no outgoing transitions, it is treated as staying in itself (<code>P(i &rarr; i) = 1</code>) for this calculation only.
+            </p>
+          </div>
+
+          <div id="dist-absorbing-notice" class="alert alert-info" hidden></div>
+
+          <form id="dist-form" class="sim-controls" novalidate>
+            <div class="field">
+              <label for="dist-start">Start state</label>
+              <select id="dist-start"></select>
+            </div>
+
+            <div class="field field-steps">
+              <label for="dist-steps">Steps (n)</label>
+              <input type="number" id="dist-steps" min="0" max="200" step="1" value="10">
+            </div>
+
+            <div class="field field-action">
+              <button type="submit" id="dist-run-btn" class="btn btn-primary">Compute</button>
+            </div>
+          </form>
+
+          <div id="dist-error" class="alert alert-error" role="alert" hidden></div>
+
+          <div id="dist-output" class="dist-output" hidden>
+            <div id="converged-panel" class="converged-panel" aria-labelledby="converged-heading">
+              <div class="converged-header">
+                <h3 id="converged-heading">
+                  Converged State Vector (<code>v<sub>&infin;</sub> = lim<sub>n&rarr;&infin;</sub> v<sub>0</sub> &middot; P<sup>n</sup></code>)
+                </h3>
+                <span id="converged-badge" class="badge"></span>
+              </div>
+              <p id="converged-meta" class="converged-meta"></p>
+              <div id="converged-table-container" class="table-scroll converged-table-scroll" tabindex="0" aria-label="Converged state vector"></div>
+              <div id="converged-bars" class="converged-bars" aria-label="Converged state probabilities bar chart"></div>
+            </div>
+
+            <div class="dist-steps-block">
+              <h3 class="dist-subheading">Step-by-Step Distribution</h3>
+              <div id="dist-summary" class="dist-summary"></div>
+              <div id="dist-table-container" class="table-scroll" tabindex="0" aria-label="State distribution by step"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Random Walk Simulator -->
+        <section class="card simulator-card" aria-labelledby="sim-heading">
+          <div class="card-header">
+            <h2 id="sim-heading">Random Walk Simulator</h2>
+            <p class="helper-text">
+              Choose a starting state and number of transitions to sample a path using the estimated probabilities.
+            </p>
+          </div>
+
+          <form id="sim-form" class="sim-controls" novalidate>
+            <div class="field">
+              <label for="sim-start">Start state</label>
+              <select id="sim-start"></select>
+            </div>
+
+            <div class="field field-steps">
+              <label for="sim-steps">Steps</label>
+              <input type="number" id="sim-steps" min="1" max="500" step="1" value="10">
+            </div>
+
+            <div class="field field-action">
+              <button type="submit" id="sim-run-btn" class="btn btn-primary">Simulate</button>
+            </div>
+          </form>
+
+          <div id="sim-error" class="alert alert-error" role="alert" hidden></div>
+
+          <div id="sim-output" class="sim-output" hidden>
+            <div id="sim-status" class="sim-status"></div>
+            <div id="sim-path" class="sim-path" aria-label="Simulated state walk"></div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <p>First-order Markov chain estimator &middot; Runs locally in your browser with no external dependencies.</p>
+    </footer>
+  </div>
+
+  <script src="markov.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
