@@ -824,6 +824,29 @@
   }
 
   /**
+   * Return state indices sorted by stationary probability from most to least common.
+   * Ties within tolerance (default 1e-9) are broken deterministically by original state order.
+   * @param {number[]} vector
+   * @param {number} [tolerance=1e-9]
+   * @returns {number[]}
+   */
+  function sortStationaryIndices(vector, tolerance) {
+    var tol = typeof tolerance === 'number' ? tolerance : 1e-9;
+    var indices = [];
+    for (var i = 0; i < vector.length; i++) {
+      indices.push(i);
+    }
+    indices.sort(function (a, b) {
+      var diff = vector[b] - vector[a];
+      if (Math.abs(diff) > tol) {
+        return diff > 0 ? 1 : -1;
+      }
+      return a - b;
+    });
+    return indices;
+  }
+
+  /**
    * Format a probability for clean display (e.g. 0, 1, 0.5, 0.333).
    */
   function formatProbability(p, decimals) {
@@ -856,6 +879,7 @@
     formatWalkAsSentence: formatWalkAsSentence,
     computeStateDistribution: computeStateDistribution,
     computeStationaryDistribution: computeStationaryDistribution,
+    sortStationaryIndices: sortStationaryIndices,
     formatProbability: formatProbability
   };
 });

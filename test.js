@@ -509,6 +509,26 @@ test('Most probable walk deterministically chooses highest-probability next stat
   assert.strictEqual(termWalk.stoppedAt, '.');
 });
 
+// 16. Sorting converged state vector from most to least common
+test('sortStationaryIndices orders states from most to least common with deterministic ties', function () {
+  var chain = Markov.buildMarkovChain('a,b,c,g,e,d,c,f,a,a,d,b,c');
+  var stationary = Markov.computeStationaryDistribution(chain, 'a');
+  var originalVector = stationary.vector.slice();
+
+  var order = Markov.sortStationaryIndices(stationary.vector);
+  var sortedStates = order.map(function (idx) {
+    return stationary.states[idx];
+  });
+
+  // Analytical probabilities: c=8/37, a=6/37, d=6/37, b=5/37, e=4/37, f=4/37, g=4/37
+  assert.deepStrictEqual(sortedStates, ['c', 'a', 'd', 'b', 'e', 'f', 'g']);
+  assert.deepStrictEqual(stationary.vector, originalVector, 'Input vector should not be mutated');
+
+  // Floating-point ties within tolerance preserve original index order
+  var noisyTieOrder = Markov.sortStationaryIndices([0.2, 0.5, 0.5 + 1e-11, 0.0]);
+  assert.deepStrictEqual(noisyTieOrder, [1, 2, 0, 3]);
+});
+
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed.');
 if (failed > 0) {
   process.exit(1);

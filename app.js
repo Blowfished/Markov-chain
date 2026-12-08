@@ -46,6 +46,7 @@
   var distStepsInput = document.getElementById('dist-steps');
   var distError = document.getElementById('dist-error');
   var distOutput = document.getElementById('dist-output');
+  var convergedSortDesc = document.getElementById('converged-sort-desc');
   var convergedBadge = document.getElementById('converged-badge');
   var convergedMeta = document.getElementById('converged-meta');
   var convergedTableContainer = document.getElementById('converged-table-container');
@@ -67,6 +68,7 @@
   // Application state
   var currentChain = null;
   var currentChainMode = null; // 'sequence' | 'numbers' | 'sentence' | null
+  var lastStationary = null;
   var graphState = null;
   var inputMode = 'sequence'; // 'sequence' | 'numbers' | 'sentence'
 
@@ -908,6 +910,7 @@
 
     if (rawSteps === '' || !Number.isInteger(steps) || steps < 0 || steps > 200) {
       showError(distError, 'Please enter a whole number of steps between 0 and 200.');
+      lastStationary = null;
       distOutput.hidden = true;
       return;
     }
@@ -919,10 +922,12 @@
       stationary = Markov.computeStationaryDistribution(currentChain, startState);
     } catch (err) {
       showError(distError, err.message);
+      lastStationary = null;
       distOutput.hidden = true;
       return;
     }
 
+    lastStationary = stationary;
     renderConvergedVector(stationary, currentChain);
 
     clearChildren(distSummary);
@@ -1006,14 +1011,25 @@
     hRow.appendChild(corner);
 
     var n = stationary.states.length;
+    var order;
+    if (convergedSortDesc && convergedSortDesc.checked) {
+      order = Markov.sortStationaryIndices(stationary.vector);
+    } else {
+      order = [];
+      for (var o = 0; o < n; o++) {
+        order.push(o);
+      }
+    }
+
     for (var col = 0; col < n; col++) {
-      var th = createEl('th', 'col-header-state', stationary.states[col]);
+      var colIdx = order[col];
+      var th = createEl('th', 'col-header-state', stationary.states[colIdx]);
       th.setAttribute('scope', 'col');
       th.setAttribute(
         'title',
-        chain.hasOutgoing[col]
-          ? 'State: ' + stationary.states[col]
-          : stationary.states[col] + ' (no outgoing transitions; treated as absorbing here)'
+        chain.hasOutgoing[colIdx]
+          ? 'State: ' + stationary.states[colIdx]
+          : stationary.states[colIdx] + ' (no outgoing transitions; treated as absorbing here)'
       );
       hRow.appendChild(th);
     }
@@ -1041,7 +1057,8 @@
     probRow.appendChild(probLabelTh);
 
     for (var j = 0; j < n; j++) {
-      var p = stationary.vector[j];
+      var probIdx = order[j];
+      var p = stationary.vector[probIdx];
       var td = document.createElement('td');
       td.textContent = Markov.formatProbability(p, 4);
       if (p > 1e-12) {
@@ -1049,7 +1066,7 @@
         td.style.setProperty('--heat-alpha', (0.07 + p * 0.28).toFixed(3));
         td.setAttribute(
           'title',
-          stationary.states[j] + ': ' + p.toFixed(8) + ' (' + (p * 100).toFixed(2) + '%)'
+          stationary.states[probIdx] + ': ' + p.toFixed(8) + ' (' + (p * 100).toFixed(2) + '%)'
         );
       } else {
         td.classList.add('cell-zero');
@@ -1066,7 +1083,7 @@
     pctLabelTh.setAttribute('scope', 'row');
     pctRow.appendChild(pctLabelTh);
     for (var k = 0; k < n; k++) {
-      var pk = stationary.vector[k];
+      var pk = stationary.vector[order[k]];
       var pctTd = document.createElement('td');
       if (pk > 1e-12) {
         pctTd.textContent = (pk * 100).toFixed(2) + '%';
@@ -1085,12 +1102,13 @@
     // Visual probability bars
     clearChildren(convergedBars);
     for (var b = 0; b < n; b++) {
-      var probVal = stationary.vector[b];
+      var barIdx = order[b];
+      var probVal = stationary.vector[barIdx];
       var isZero = probVal <= 1e-12;
       var barRow = createEl('div', 'conv-bar-row');
 
-      var stateSpan = createEl('span', 'conv-bar-state', stationary.states[b]);
-      stateSpan.setAttribute('title', stationary.states[b]);
+      var stateSpan = createEl('span', 'conv-bar-state', stationary.states[barIdx]);
+      stateSpan.setAttribute('title', stationary.states[barIdx]);
       barRow.appendChild(stateSpan);
 
       var track = createEl('div', 'conv-bar-track');
@@ -1511,6 +1529,7 @@
     sequenceInput.value = '';
     currentChain = null;
     currentChainMode = null;
+    lastStationary = null;
     graphState = null;
     hideError(inputError);
     resultsSection.hidden = true;
@@ -1538,6 +1557,12 @@
   distStartSelect.addEventListener('change', function () {
     if (currentChain) {
       runStateDistribution();
+    }
+  });
+
+  convergedSortDesc.addEventListener('change', function () {
+    if (currentChain && lastStationary) {
+      renderConvergedVector(lastStationary, currentChain);
     }
   });
 

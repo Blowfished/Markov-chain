@@ -240,7 +240,13 @@
                 <h3 id="converged-heading">
                   Converged State Vector (<code>v<sub>&infin;</sub> = lim<sub>n&rarr;&infin;</sub> v<sub>0</sub> &middot; P<sup>n</sup></code>)
                 </h3>
-                <span id="converged-badge" class="badge"></span>
+                <div class="converged-header-actions">
+                  <label class="checkbox-label converged-sort-label">
+                    <input type="checkbox" id="converged-sort-desc">
+                    <span>Sort most to least common</span>
+                  </label>
+                  <span id="converged-badge" class="badge"></span>
+                </div>
               </div>
               <p id="converged-meta" class="converged-meta"></p>
               <div id="converged-table-container" class="table-scroll converged-table-scroll" tabindex="0" aria-label="Converged state vector"></div>

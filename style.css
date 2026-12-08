@@ -852,6 +852,18 @@ input[type="number"]:focus {
   margin-bottom: 0.4rem;
 }
 
+.converged-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.converged-sort-label {
+  font-size: 0.85rem;
+  color: var(--text);
+}
+
 .converged-header h3,
 .dist-subheading {
   margin: 0;
