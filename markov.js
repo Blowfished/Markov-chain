@@ -353,6 +353,30 @@
   }
 
   /**
+   * Pick the next state index with the highest transition probability from currentIndex.
+   * Ties are broken deterministically by choosing the first state in sorted state order.
+   * Returns -1 if the state has no outgoing transitions.
+   */
+  function mostProbableNextIndex(chain, currentIndex) {
+    if (chain.rowTotals[currentIndex] === 0) {
+      return -1;
+    }
+
+    var countRow = chain.counts[currentIndex];
+    var bestIndex = -1;
+    var bestCount = 0;
+
+    for (var j = 0; j < countRow.length; j++) {
+      if (countRow[j] > bestCount) {
+        bestCount = countRow[j];
+        bestIndex = j;
+      }
+    }
+
+    return bestIndex;
+  }
+
+  /**
    * Simulate a random walk starting from startState for up to `steps` transitions.
    * Stops immediately if a state with no outgoing transitions is reached.
    *
@@ -400,6 +424,71 @@
       stoppedEarly: false,
       stoppedAt: null,
       stopReason: null
+    };
+  }
+
+  /**
+   * Generate a deterministic greedy walk starting from startState for up to `steps`
+   * transitions by always selecting the highest-probability next state.
+   * Ties are broken deterministically in sorted state order.
+   * Stops immediately if a state with no outgoing transitions is reached.
+   *
+   * @param {object} chain
+   * @param {string} startState
+   * @param {number} steps
+   * @returns {object}
+   */
+  function simulateMostProbableWalk(chain, startState, steps) {
+    var startKey = String(startState);
+    var startIndex = chain.indexByState[startKey];
+    if (startIndex === undefined) {
+      throw new Error('Start state "' + startKey + '" is not in the Markov chain.');
+    }
+
+    var stepCount = Number(steps);
+    if (!Number.isInteger(stepCount) || stepCount < 0) {
+      throw new Error('Number of steps must be a non-negative integer.');
+    }
+
+    var path = [chain.states[startIndex]];
+    var currentIndex = startIndex;
+    var tieCount = 0;
+
+    for (var s = 0; s < stepCount; s++) {
+      if (chain.rowTotals[currentIndex] === 0) {
+        return {
+          path: path,
+          stepsRequested: stepCount,
+          stepsCompleted: s,
+          stoppedEarly: true,
+          stoppedAt: chain.states[currentIndex],
+          stopReason: 'no-outgoing',
+          tieCount: tieCount
+        };
+      }
+      var nextIndex = mostProbableNextIndex(chain, currentIndex);
+      var bestCount = chain.counts[currentIndex][nextIndex];
+      var tied = 0;
+      for (var j = 0; j < chain.stateCount; j++) {
+        if (chain.counts[currentIndex][j] === bestCount) {
+          tied += 1;
+        }
+      }
+      if (tied > 1) {
+        tieCount += 1;
+      }
+      currentIndex = nextIndex;
+      path.push(chain.states[currentIndex]);
+    }
+
+    return {
+      path: path,
+      stepsRequested: stepCount,
+      stepsCompleted: stepCount,
+      stoppedEarly: false,
+      stoppedAt: null,
+      stopReason: null,
+      tieCount: tieCount
     };
   }
 
@@ -761,7 +850,9 @@
     getCount: getCount,
     getProbability: getProbability,
     sampleNextIndex: sampleNextIndex,
+    mostProbableNextIndex: mostProbableNextIndex,
     simulateWalk: simulateWalk,
+    simulateMostProbableWalk: simulateMostProbableWalk,
     formatWalkAsSentence: formatWalkAsSentence,
     computeStateDistribution: computeStateDistribution,
     computeStationaryDistribution: computeStationaryDistribution,

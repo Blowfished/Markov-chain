@@ -469,6 +469,46 @@ test('Sentence mode walk formats path as readable text with spaces restored', fu
   assert.strictEqual(sentence, 'hi hi ');
 });
 
+// 15. Most probable (greedy) path simulation
+test('Most probable walk deterministically chooses highest-probability next state', function () {
+  // Transitions:
+  // a -> b (3x), a -> c (1x)  => best from a is b (no tie)
+  // b -> c (2x), b -> a (1x)  => best from b is c (no tie)
+  // c -> a (2x)               => best from c is a (no tie)
+  var chain = Markov.buildMarkovChain(['a', 'b', 'c', 'a', 'b', 'c', 'a', 'b', 'a', 'c', 'a']);
+  var greedy = Markov.simulateMostProbableWalk(chain, 'a', 6);
+  assert.deepStrictEqual(greedy.path, ['a', 'b', 'c', 'a', 'b', 'c', 'a']);
+  assert.strictEqual(greedy.stepsCompleted, 6);
+  assert.strictEqual(greedy.stoppedEarly, false);
+  assert.strictEqual(greedy.tieCount, 0);
+
+  // Tie-breaking is deterministic (sorted state order) and records tieCount
+  var tieChain = Markov.buildMarkovChain(['a', 'c', 'a', 'b', 'a']);
+  var tieWalk = Markov.simulateMostProbableWalk(tieChain, 'a', 4);
+  // From a: b (1) and c (1) tie -> picks b; from b -> a; from a -> b; from b -> a
+  assert.deepStrictEqual(tieWalk.path, ['a', 'b', 'a', 'b', 'a']);
+  assert.strictEqual(tieWalk.tieCount, 2);
+
+  // Stops early cleanly on a terminal state in a sentence
+  var tokens = Markov.parseSentenceLetters('cat, cat, cat.', {
+    ignoreCase: true,
+    includeSpaces: true,
+    includePunctuation: true
+  });
+  var sentChain = Markov.buildMarkovChain(tokens);
+  // c -> a (3), a -> t (3), t -> , (2) vs . (1) => picks ',' -> ' ' -> 'c'
+  var sentWalk = Markov.simulateMostProbableWalk(sentChain, 'c', 9);
+  assert.strictEqual(Markov.formatWalkAsSentence(sentWalk.path), 'cat, cat, ');
+  assert.strictEqual(sentWalk.stoppedEarly, false);
+
+  // Starting from terminal '.' stops immediately
+  var termWalk = Markov.simulateMostProbableWalk(sentChain, '.', 5);
+  assert.deepStrictEqual(termWalk.path, ['.']);
+  assert.strictEqual(termWalk.stepsCompleted, 0);
+  assert.strictEqual(termWalk.stoppedEarly, true);
+  assert.strictEqual(termWalk.stoppedAt, '.');
+});
+
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed.');
 if (failed > 0) {
   process.exit(1);

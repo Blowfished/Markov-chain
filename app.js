@@ -54,6 +54,8 @@
   var distTableContainer = document.getElementById('dist-table-container');
 
   var simHelper = document.getElementById('sim-helper');
+  var simSentenceOptionsEl = document.getElementById('sim-sentence-options');
+  var simMostProbable = document.getElementById('sim-most-probable');
   var simForm = document.getElementById('sim-form');
   var simStartSelect = document.getElementById('sim-start');
   var simStepsInput = document.getElementById('sim-steps');
@@ -1208,6 +1210,7 @@
     clearChildren(simPath);
 
     var isSentence = currentChainMode === 'sentence';
+    simSentenceOptionsEl.hidden = !isSentence;
     simPath.classList.toggle('is-sentence-output', isSentence);
     simPath.setAttribute(
       'aria-label',
@@ -1239,9 +1242,14 @@
       return;
     }
 
+    var isSentence = currentChainMode === 'sentence';
+    var useMostProbable = isSentence && simMostProbable.checked;
+
     var result;
     try {
-      result = Markov.simulateWalk(currentChain, startState, steps);
+      result = useMostProbable
+        ? Markov.simulateMostProbableWalk(currentChain, startState, steps)
+        : Markov.simulateWalk(currentChain, startState, steps);
     } catch (err) {
       showError(simError, err.message);
       simOutput.hidden = true;
@@ -1258,7 +1266,32 @@
         : 'sim-status-banner alert-success'
     );
 
-    if (result.stoppedEarly) {
+    if (useMostProbable) {
+      var statusText;
+      if (result.stoppedEarly) {
+        statusText =
+          'Most probable path stopped early after ' +
+          result.stepsCompleted +
+          ' of ' +
+          result.stepsRequested +
+          ' steps: state "' +
+          result.stoppedAt +
+          '" has no outgoing transitions.';
+      } else {
+        statusText =
+          'Generated most probable path (' +
+          result.stepsCompleted +
+          ' transition' +
+          (result.stepsCompleted === 1 ? '' : 's') +
+          ') starting from "' +
+          result.path[0] +
+          '".';
+      }
+      if (result.tieCount > 0) {
+        statusText += ' Ties for highest probability were broken in state order.';
+      }
+      banner.textContent = statusText;
+    } else if (result.stoppedEarly) {
       banner.textContent =
         'Stopped early after ' +
         result.stepsCompleted +
@@ -1279,7 +1312,6 @@
     }
     simStatus.appendChild(banner);
 
-    var isSentence = currentChainMode === 'sentence';
     simPath.classList.toggle('is-sentence-output', isSentence);
     simPath.setAttribute(
       'aria-label',
@@ -1512,5 +1544,11 @@
   simForm.addEventListener('submit', function (e) {
     e.preventDefault();
     runSimulation();
+  });
+
+  simMostProbable.addEventListener('change', function () {
+    if (currentChain && currentChainMode === 'sentence' && !simOutput.hidden) {
+      runSimulation();
+    }
   });
 })();
