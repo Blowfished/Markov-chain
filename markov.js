@@ -493,6 +493,260 @@
   }
 
   /**
+   * Build a sparse order-k character/token Markov model mapping each k-token
+   * context to its observed next-token counts. Does not allocate an n x n matrix.
+   *
+   * @param {string[]} tokens
+   * @param {number} k Positive integer order
+   * @param {object} [options]
+   * @param {boolean} [options.includeSpaces] Whether spaces are enabled (defaults to detecting SPACE_SYMBOL in tokens)
+   * @returns {object}
+   */
+  function buildOrderKModel(tokens, k, options) {
+    if (!Array.isArray(tokens)) {
+      throw new Error('Tokens must be an array.');
+    }
+
+    var order = Number(k);
+    if (!Number.isInteger(order) || order < 1) {
+      throw new Error('Order k must be a positive integer.');
+    }
+
+    if (tokens.length <= order) {
+      throw new Error(
+        'Please provide more than ' +
+          order +
+          ' character' +
+          (order === 1 ? '' : 's') +
+          ' (at least ' +
+          (order + 1) +
+          ') to build an order-' +
+          order +
+          ' model (found ' +
+          tokens.length +
+          ').'
+      );
+    }
+
+    var opts = options || {};
+    var normalized = new Array(tokens.length);
+    var hasSpaceToken = false;
+    for (var tIdx = 0; tIdx < tokens.length; tIdx++) {
+      var tok = String(tokens[tIdx]);
+      normalized[tIdx] = tok;
+      if (tok === SPACE_SYMBOL) {
+        hasSpaceToken = true;
+      }
+    }
+
+    var includeSpaces =
+      opts.includeSpaces !== undefined ? Boolean(opts.includeSpaces) : hasSpaceToken;
+
+    var transitions = Object.create(null);
+    var contexts = [];
+    var transitionCount = normalized.length - order;
+
+    for (var i = 0; i < transitionCount; i++) {
+      var ctxTokens = normalized.slice(i, i + order);
+      var ctxKey = ctxTokens.join('');
+      var nextTok = normalized[i + order];
+
+      var entry = transitions[ctxKey];
+      if (!entry) {
+        entry = {
+          tokens: ctxTokens,
+          counts: Object.create(null),
+          nextTokens: [],
+          total: 0
+        };
+        transitions[ctxKey] = entry;
+        contexts.push(ctxKey);
+      }
+
+      if (entry.counts[nextTok] === undefined) {
+        entry.counts[nextTok] = 1;
+        entry.nextTokens.push(nextTok);
+      } else {
+        entry.counts[nextTok] += 1;
+      }
+      entry.total += 1;
+    }
+
+    contexts.sort(compareStates);
+
+    var singleContinuationCount = 0;
+    for (var cIdx = 0; cIdx < contexts.length; cIdx++) {
+      var ctxEntry = transitions[contexts[cIdx]];
+      ctxEntry.nextTokens.sort(compareStates);
+      if (ctxEntry.nextTokens.length === 1) {
+        singleContinuationCount += 1;
+      }
+    }
+
+    var contextCount = contexts.length;
+    var singleContinuationRate =
+      contextCount > 0 ? singleContinuationCount / contextCount : 0;
+
+    return {
+      order: order,
+      tokenCount: normalized.length,
+      transitionCount: transitionCount,
+      transitions: transitions,
+      contexts: contexts,
+      contextCount: contextCount,
+      singleContinuationCount: singleContinuationCount,
+      singleContinuationRate: singleContinuationRate,
+      includeSpaces: includeSpaces
+    };
+  }
+
+  function clampRandom(randomFn) {
+    var r = randomFn();
+    if (r < 0) r = 0;
+    if (r >= 1) r = 1 - Number.EPSILON;
+    return r;
+  }
+
+  function pickRandomContext(model, randomFn) {
+    var r = clampRandom(randomFn);
+    var idx = Math.floor(r * model.contexts.length);
+    if (idx >= model.contexts.length) {
+      idx = model.contexts.length - 1;
+    }
+    return model.contexts[idx];
+  }
+
+  function sampleNextFromOrderKEntry(entry, randomFn) {
+    var target = clampRandom(randomFn) * entry.total;
+    var cumulative = 0;
+    var nextTokens = entry.nextTokens;
+    var lastToken = nextTokens[nextTokens.length - 1];
+
+    for (var i = 0; i < nextTokens.length; i++) {
+      var tok = nextTokens[i];
+      cumulative += entry.counts[tok];
+      if (target < cumulative) {
+        return tok;
+      }
+    }
+
+    return lastToken;
+  }
+
+  /**
+   * Generate `length` new tokens from an order-k model, sampling next tokens
+   * in proportion to observed counts. If a dead-end context (no continuation)
+   * is reached, optionally appends a space token (when spaces are enabled),
+   * restarts from a random context, and tracks how many restarts occurred.
+   *
+   * @param {object} model Model returned by buildOrderKModel
+   * @param {string|string[]|null|undefined} startContext Initial k-token context, or null/empty for random
+   * @param {number} length Number of new tokens to generate
+   * @param {function} [rng] Optional random number generator returning [0, 1)
+   * @returns {object}
+   */
+  function generateOrderK(model, startContext, length, rng) {
+    if (!model || !model.transitions || !Array.isArray(model.contexts) || model.contexts.length === 0) {
+      throw new Error('Invalid order-k Markov model.');
+    }
+
+    var newCount = Number(length);
+    if (!Number.isInteger(newCount) || newCount < 0) {
+      throw new Error('Length must be a non-negative integer.');
+    }
+
+    var randomFn = typeof rng === 'function' ? rng : Math.random;
+    var startTokens;
+    var randomStart = false;
+
+    if (
+      startContext === undefined ||
+      startContext === null ||
+      startContext === '' ||
+      (Array.isArray(startContext) && startContext.length === 0)
+    ) {
+      randomStart = true;
+      var randomKey = pickRandomContext(model, randomFn);
+      startTokens = model.transitions[randomKey].tokens.slice();
+    } else {
+      startTokens = Array.isArray(startContext)
+        ? startContext.map(String)
+        : Array.from(String(startContext));
+
+      if (startTokens.length !== model.order) {
+        throw new Error(
+          'Start context must contain ' +
+            model.order +
+            ' character' +
+            (model.order === 1 ? '' : 's') +
+            ' (received ' +
+            startTokens.length +
+            ').'
+        );
+      }
+
+      var startKey = startTokens.join('');
+      if (!model.transitions[startKey]) {
+        throw new Error(
+          'Start context "' + formatWalkAsSentence(startTokens) + '" was not seen in the input.'
+        );
+      }
+    }
+
+    var path = startTokens.slice();
+    var windowTokens = startTokens.slice();
+    var restarts = 0;
+    var generated = 0;
+    var includeSpaces = Boolean(model.includeSpaces);
+
+    while (generated < newCount) {
+      var key = windowTokens.join('');
+      var entry = model.transitions[key];
+
+      if (!entry) {
+        restarts += 1;
+        var restartKey = pickRandomContext(model, randomFn);
+        var restartTokens = model.transitions[restartKey].tokens;
+
+        if (
+          includeSpaces &&
+          path[path.length - 1] !== SPACE_SYMBOL &&
+          restartTokens[0] !== SPACE_SYMBOL
+        ) {
+          path.push(SPACE_SYMBOL);
+          generated += 1;
+          if (generated >= newCount) {
+            break;
+          }
+        }
+
+        for (var rIdx = 0; rIdx < restartTokens.length && generated < newCount; rIdx++) {
+          path.push(restartTokens[rIdx]);
+          generated += 1;
+        }
+        windowTokens = restartTokens.slice();
+        continue;
+      }
+
+      var nextToken = sampleNextFromOrderKEntry(entry, randomFn);
+      path.push(nextToken);
+      generated += 1;
+      windowTokens.shift();
+      windowTokens.push(nextToken);
+    }
+
+    return {
+      path: path,
+      text: formatWalkAsSentence(path),
+      startContext: startTokens.slice(),
+      randomStart: randomStart,
+      lengthRequested: newCount,
+      lengthGenerated: generated,
+      restarts: restarts
+    };
+  }
+
+  /**
    * Format a simulated walk path from Sentence mode as readable text,
    * converting space state symbols ('␣') back into regular spaces.
    *
@@ -870,12 +1124,14 @@
     parseNumberSequence: parseNumberSequence,
     parseSentenceLetters: parseSentenceLetters,
     buildMarkovChain: buildMarkovChain,
+    buildOrderKModel: buildOrderKModel,
     getCount: getCount,
     getProbability: getProbability,
     sampleNextIndex: sampleNextIndex,
     mostProbableNextIndex: mostProbableNextIndex,
     simulateWalk: simulateWalk,
     simulateMostProbableWalk: simulateMostProbableWalk,
+    generateOrderK: generateOrderK,
     formatWalkAsSentence: formatWalkAsSentence,
     computeStateDistribution: computeStateDistribution,
     computeStationaryDistribution: computeStationaryDistribution,

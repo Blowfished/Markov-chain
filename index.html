@@ -84,6 +84,19 @@
         </div>
 
         <div id="sentence-options" class="mode-options" hidden>
+          <label class="select-inline-label" for="sentence-order">
+            <span class="options-label">Order (k):</span>
+            <select id="sentence-order" class="inline-select">
+              <option value="1" selected>1</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+              <option value="5">5</option>
+              <option value="6">6</option>
+              <option value="7">7</option>
+              <option value="8">8</option>
+            </select>
+          </label>
           <label class="checkbox-label">
             <input type="checkbox" id="sentence-ignore-case" checked>
             <span>Ignore case (convert letters to lowercase)</span>
@@ -121,7 +134,7 @@
       <!-- Results Section -->
       <div id="results-section" class="results-stack" hidden>
         <!-- Summary -->
-        <section class="card summary-card" aria-labelledby="summary-heading">
+        <section id="summary-section" class="card summary-card" aria-labelledby="summary-heading">
           <div class="card-header">
             <h2 id="summary-heading">Summary</h2>
           </div>
@@ -149,7 +162,7 @@
         </section>
 
         <!-- Directed Graph -->
-        <section class="card graph-card" aria-labelledby="graph-heading">
+        <section id="graph-section" class="card graph-card" aria-labelledby="graph-heading">
           <div class="card-header card-header-row">
             <div>
               <h2 id="graph-heading">Transition Graph</h2>
@@ -184,7 +197,7 @@
         </section>
 
         <!-- Transition Count Matrix -->
-        <section class="card matrix-card" aria-labelledby="count-matrix-heading">
+        <section id="count-matrix-section" class="card matrix-card" aria-labelledby="count-matrix-heading">
           <div class="card-header">
             <h2 id="count-matrix-heading">Transition Count Matrix</h2>
             <p class="helper-text">
@@ -195,7 +208,7 @@
         </section>
 
         <!-- Transition Probability Matrix -->
-        <section class="card matrix-card" aria-labelledby="prob-matrix-heading">
+        <section id="prob-matrix-section" class="card matrix-card" aria-labelledby="prob-matrix-heading">
           <div class="card-header">
             <h2 id="prob-matrix-heading">Transition Probability Matrix</h2>
             <p class="helper-text">
@@ -206,7 +219,7 @@
         </section>
 
         <!-- State Distribution -->
-        <section class="card distribution-card" aria-labelledby="dist-heading">
+        <section id="distribution-section" class="card distribution-card" aria-labelledby="dist-heading">
           <div class="card-header">
             <h2 id="dist-heading">State Distribution</h2>
             <p class="helper-text">
@@ -262,12 +275,25 @@
         </section>
 
         <!-- Random Walk Simulator -->
-        <section class="card simulator-card" aria-labelledby="sim-heading">
+        <section id="simulator-section" class="card simulator-card" aria-labelledby="sim-heading">
           <div class="card-header">
             <h2 id="sim-heading">Random Walk Simulator</h2>
             <p id="sim-helper" class="helper-text">
               Choose a starting state and number of transitions to sample a path using the estimated probabilities.
             </p>
+          </div>
+
+          <div id="order-k-stats" class="stats-grid order-k-stats" hidden>
+            <div class="stat-box">
+              <span class="stat-label">Contexts</span>
+              <span id="stat-order-k-contexts" class="stat-value">0</span>
+              <span id="stat-order-k-contexts-hint" class="stat-subtext"></span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Single-Next Contexts</span>
+              <span id="stat-order-k-single-pct" class="stat-value">0%</span>
+              <span id="stat-order-k-single-hint" class="stat-subtext"></span>
+            </div>
           </div>
 
           <div id="sim-sentence-options" class="mode-options" hidden>
@@ -278,13 +304,24 @@
           </div>
 
           <form id="sim-form" class="sim-controls" novalidate>
-            <div class="field">
+            <div class="field" id="sim-start-select-field">
               <label for="sim-start">Start state</label>
               <select id="sim-start"></select>
             </div>
 
+            <div class="field field-context" id="sim-start-context-field" hidden>
+              <label for="sim-start-context">Start context (optional)</label>
+              <input
+                type="text"
+                id="sim-start-context"
+                spellcheck="false"
+                autocomplete="off"
+                placeholder="Blank for random context"
+              >
+            </div>
+
             <div class="field field-steps">
-              <label for="sim-steps">Steps</label>
+              <label id="sim-steps-label" for="sim-steps">Steps</label>
               <input type="number" id="sim-steps" min="1" max="500" step="1" value="10">
             </div>
 

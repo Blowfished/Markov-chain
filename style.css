@@ -353,6 +353,25 @@ code {
   cursor: pointer;
 }
 
+.select-inline-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.inline-select {
+  height: 30px;
+  padding: 0.15rem 0.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-sans);
+  font-size: 0.86rem;
+  font-weight: 600;
+  background: var(--surface-input);
+  color: var(--text);
+  cursor: pointer;
+}
+
 /* Form controls */
 textarea#sequence-input {
   width: 100%;
@@ -376,7 +395,8 @@ textarea#sequence-input.is-sentence-mode {
 
 textarea#sequence-input:focus,
 select:focus,
-input[type="number"]:focus {
+input[type="number"]:focus,
+input[type="text"]:focus {
   outline: none;
   border-color: var(--primary);
   box-shadow: 0 0 0 3px var(--primary-focus-ring);
@@ -530,6 +550,17 @@ input[type="number"]:focus {
 
 .stat-value.has-warning {
   color: var(--warning-accent);
+}
+
+.stat-subtext {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.order-k-stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: 1rem;
 }
 
 /* Inline badges */
@@ -972,6 +1003,12 @@ input[type="number"]:focus {
   min-width: 180px;
 }
 
+.field-context {
+  flex: 1 1 240px;
+  min-width: 220px;
+  max-width: 360px;
+}
+
 .field-steps {
   min-width: 120px;
   max-width: 150px;
@@ -988,7 +1025,8 @@ input[type="number"]:focus {
 }
 
 .field select,
-.field input[type="number"] {
+.field input[type="number"],
+.field input[type="text"] {
   height: 38px;
   padding: 0.4rem 0.65rem;
   border: 1px solid var(--border-strong);
@@ -1129,6 +1167,7 @@ input[type="number"]:focus {
   }
 
   .field,
+  .field-context,
   .field-steps {
     max-width: none;
     width: 100%;

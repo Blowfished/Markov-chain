@@ -15,6 +15,7 @@
   var numberOptionsEl = document.getElementById('number-options');
   var numberModeRadios = document.querySelectorAll('input[name="number-parse-mode"]');
   var sentenceOptionsEl = document.getElementById('sentence-options');
+  var sentenceOrderSelect = document.getElementById('sentence-order');
   var sentenceIgnoreCase = document.getElementById('sentence-ignore-case');
   var sentenceIncludePunctuation = document.getElementById('sentence-include-punctuation');
   var sentenceIncludeSpaces = document.getElementById('sentence-include-spaces');
@@ -28,6 +29,11 @@
   var inputError = document.getElementById('input-error');
 
   var resultsSection = document.getElementById('results-section');
+  var summarySection = document.getElementById('summary-section');
+  var graphSection = document.getElementById('graph-section');
+  var countMatrixSection = document.getElementById('count-matrix-section');
+  var probMatrixSection = document.getElementById('prob-matrix-section');
+  var distributionSection = document.getElementById('distribution-section');
   var statStates = document.getElementById('stat-states');
   var statTransitions = document.getElementById('stat-transitions');
   var statObservations = document.getElementById('stat-observations');
@@ -54,11 +60,21 @@
   var distSummary = document.getElementById('dist-summary');
   var distTableContainer = document.getElementById('dist-table-container');
 
+  var simHeading = document.getElementById('sim-heading');
   var simHelper = document.getElementById('sim-helper');
+  var orderKStatsEl = document.getElementById('order-k-stats');
+  var statOrderKContexts = document.getElementById('stat-order-k-contexts');
+  var statOrderKContextsHint = document.getElementById('stat-order-k-contexts-hint');
+  var statOrderKSinglePct = document.getElementById('stat-order-k-single-pct');
+  var statOrderKSingleHint = document.getElementById('stat-order-k-single-hint');
   var simSentenceOptionsEl = document.getElementById('sim-sentence-options');
   var simMostProbable = document.getElementById('sim-most-probable');
   var simForm = document.getElementById('sim-form');
+  var simStartSelectField = document.getElementById('sim-start-select-field');
   var simStartSelect = document.getElementById('sim-start');
+  var simStartContextField = document.getElementById('sim-start-context-field');
+  var simStartContextInput = document.getElementById('sim-start-context');
+  var simStepsLabel = document.getElementById('sim-steps-label');
   var simStepsInput = document.getElementById('sim-steps');
   var simError = document.getElementById('sim-error');
   var simOutput = document.getElementById('sim-output');
@@ -67,7 +83,11 @@
 
   // Application state
   var currentChain = null;
+  var currentOrderKModel = null;
+  var currentOrderKOptions = null;
   var currentChainMode = null; // 'sequence' | 'numbers' | 'sentence' | null
+  var currentOrder = 1;
+  var hasGeneratedSentence = false;
   var lastStationary = null;
   var graphState = null;
   var inputMode = 'sequence'; // 'sequence' | 'numbers' | 'sentence'
@@ -180,6 +200,50 @@
     return 'auto';
   }
 
+  function getSentenceOrder() {
+    var val = Number(sentenceOrderSelect.value);
+    if (!Number.isInteger(val) || val < 1) return 1;
+    if (val > 8) return 8;
+    return val;
+  }
+
+  function clearActiveModels() {
+    currentChain = null;
+    currentOrderKModel = null;
+    currentOrderKOptions = null;
+    currentChainMode = null;
+    currentOrder = 1;
+    lastStationary = null;
+    graphState = null;
+  }
+
+  function setOrderKLayout(isOrderK) {
+    summarySection.hidden = isOrderK;
+    graphSection.hidden = isOrderK;
+    countMatrixSection.hidden = isOrderK;
+    probMatrixSection.hidden = isOrderK;
+    distributionSection.hidden = isOrderK;
+
+    orderKStatsEl.hidden = !isOrderK;
+    simStartSelectField.hidden = isOrderK;
+    simStartContextField.hidden = !isOrderK;
+
+    if (isOrderK) {
+      simHeading.textContent = 'Order-k Text Generator';
+      simSentenceOptionsEl.hidden = true;
+      simStepsLabel.textContent = 'Characters';
+      simStepsInput.setAttribute('max', '5000');
+    } else {
+      simHeading.textContent = 'Random Walk Simulator';
+      simStepsLabel.textContent = 'Steps';
+      simStepsInput.setAttribute('max', '500');
+      var currentStepVal = Number(simStepsInput.value);
+      if (Number.isInteger(currentStepVal) && currentStepVal > 500) {
+        simStepsInput.value = '500';
+      }
+    }
+  }
+
   function setInputMode(mode) {
     if (mode === 'numbers' || mode === 'sentence') {
       inputMode = mode;
@@ -201,6 +265,17 @@
     numberOptionsEl.hidden = !isNumbers;
     sentenceOptionsEl.hidden = !isSentence;
     sequenceInput.classList.toggle('is-sentence-mode', isSentence);
+
+    if (!isSentence) {
+      hasGeneratedSentence = false;
+      if (currentOrderKModel) {
+        clearActiveModels();
+        setOrderKLayout(false);
+        resultsSection.hidden = true;
+      } else {
+        setOrderKLayout(false);
+      }
+    }
 
     clearChildren(inputHelper);
     if (isSentence) {
@@ -1246,7 +1321,160 @@
     }
   }
 
+  function populateOrderKSimulator(model) {
+    setOrderKLayout(true);
+    hideError(simError);
+    simOutput.hidden = true;
+    clearChildren(simStatus);
+    clearChildren(simPath);
+
+    statOrderKContexts.textContent = String(model.contextCount);
+    statOrderKContextsHint.textContent =
+      'Unique ' +
+      model.order +
+      '-character context' +
+      (model.contextCount === 1 ? '' : 's') +
+      ' (' +
+      model.transitionCount +
+      ' transition' +
+      (model.transitionCount === 1 ? '' : 's') +
+      ')';
+
+    var singlePct = model.singleContinuationRate * 100;
+    statOrderKSinglePct.textContent = singlePct.toFixed(1) + '%';
+    statOrderKSinglePct.classList.toggle('has-warning', singlePct >= 80);
+    statOrderKSingleHint.textContent =
+      model.singleContinuationCount +
+      ' of ' +
+      model.contextCount +
+      ' contexts have only 1 possible next character (high means mostly copying the input).';
+
+    simStartContextInput.setAttribute(
+      'placeholder',
+      'Blank for random (uses last ' + model.order + ' chars)'
+    );
+
+    simPath.classList.add('is-sentence-output');
+    simPath.setAttribute('aria-label', 'Generated order-' + model.order + ' text');
+
+    simHelper.textContent = model.includeSpaces
+      ? 'Generate up to 5000 characters by sampling each next character from the previous ' +
+        model.order +
+        ' characters. Leave Start context blank for a random context, or type seed text to use its last ' +
+        model.order +
+        ' characters.'
+      : 'Generate up to 5000 characters by sampling each next character from the previous ' +
+        model.order +
+        ' characters. Leave Start context blank for a random context, or enable "Include spaces between words" above for word spacing.';
+  }
+
+  function runOrderKSimulation() {
+    if (!currentOrderKModel) return;
+    hideError(simError);
+
+    var rawSteps = simStepsInput.value.trim();
+    var steps = Number(rawSteps);
+
+    if (!rawSteps || !Number.isInteger(steps) || steps < 1 || steps > 5000) {
+      showError(simError, 'Please enter a whole number of characters between 1 and 5000.');
+      simOutput.hidden = true;
+      return;
+    }
+
+    var k = currentOrderKModel.order;
+    var rawStart = simStartContextInput.value;
+    var startContext = null;
+
+    if (rawStart.trim().length > 0) {
+      var normalizedStart = Markov.parseSentenceLetters(rawStart, currentOrderKOptions);
+      if (normalizedStart.length === 0) {
+        showError(
+          simError,
+          'Start context contains no valid characters under the current sentence options. Leave it blank for a random context.'
+        );
+        simOutput.hidden = true;
+        return;
+      }
+      if (normalizedStart.length < k) {
+        showError(
+          simError,
+          'Start context needs at least ' +
+            k +
+            ' valid characters after normalisation (found ' +
+            normalizedStart.length +
+            '). Leave it blank for a random context.'
+        );
+        simOutput.hidden = true;
+        return;
+      }
+      startContext = normalizedStart.slice(normalizedStart.length - k);
+    }
+
+    var result;
+    try {
+      result = Markov.generateOrderK(currentOrderKModel, startContext, steps);
+    } catch (err) {
+      showError(simError, err.message);
+      simOutput.hidden = true;
+      return;
+    }
+
+    clearChildren(simStatus);
+    clearChildren(simPath);
+
+    var banner = createEl(
+      'div',
+      result.restarts > 0
+        ? 'sim-status-banner alert-warning'
+        : 'sim-status-banner alert-success'
+    );
+
+    var startDisplay = Markov.formatWalkAsSentence(result.startContext);
+    var startDesc = result.randomStart
+      ? 'random context "' + startDisplay + '"'
+      : 'context "' + startDisplay + '"';
+
+    if (result.restarts > 0) {
+      banner.textContent =
+        'Generated ' +
+        result.lengthGenerated +
+        ' character' +
+        (result.lengthGenerated === 1 ? '' : 's') +
+        ' (order ' +
+        k +
+        ') starting from ' +
+        startDesc +
+        '. Restarted ' +
+        result.restarts +
+        ' time' +
+        (result.restarts === 1 ? '' : 's') +
+        ' after reaching a dead-end context.';
+    } else {
+      banner.textContent =
+        'Generated ' +
+        result.lengthGenerated +
+        ' character' +
+        (result.lengthGenerated === 1 ? '' : 's') +
+        ' (order ' +
+        k +
+        ') starting from ' +
+        startDesc +
+        ' (0 restarts).';
+    }
+    simStatus.appendChild(banner);
+
+    simPath.classList.add('is-sentence-output');
+    simPath.setAttribute('aria-label', 'Generated order-' + k + ' text');
+    simPath.appendChild(createEl('p', 'sim-sentence-text', result.text));
+
+    simOutput.hidden = false;
+  }
+
   function runSimulation() {
+    if (currentOrderKModel) {
+      runOrderKSimulation();
+      return;
+    }
     if (!currentChain) return;
     hideError(simError);
 
@@ -1369,16 +1597,60 @@
     var tokens;
 
     if (inputMode === 'sentence') {
-      tokens = Markov.parseSentenceLetters(sequenceInput.value, {
+      hasGeneratedSentence = true;
+      var order = getSentenceOrder();
+      var parseOpts = {
         ignoreCase: sentenceIgnoreCase.checked,
         includePunctuation: sentenceIncludePunctuation.checked,
         includeSpaces: sentenceIncludeSpaces.checked
-      });
+      };
+      tokens = Markov.parseSentenceLetters(sequenceInput.value, parseOpts);
+
+      if (order > 1) {
+        if (tokens.length <= order) {
+          clearActiveModels();
+          resultsSection.hidden = true;
+          var okUnit = sentenceIncludePunctuation.checked ? 'character' : 'letter';
+          showError(
+            inputError,
+            'Order ' +
+              order +
+              ' requires more than ' +
+              order +
+              ' ' +
+              okUnit +
+              's (at least ' +
+              (order + 1) +
+              ', found ' +
+              tokens.length +
+              ').'
+          );
+          return;
+        }
+
+        try {
+          var orderKModel = Markov.buildOrderKModel(tokens, order, {
+            includeSpaces: parseOpts.includeSpaces
+          });
+          clearActiveModels();
+          currentOrderKModel = orderKModel;
+          currentOrderKOptions = parseOpts;
+          currentChainMode = 'sentence';
+          currentOrder = order;
+        } catch (orderErr) {
+          clearActiveModels();
+          resultsSection.hidden = true;
+          showError(inputError, orderErr.message);
+          return;
+        }
+
+        populateOrderKSimulator(currentOrderKModel);
+        resultsSection.hidden = false;
+        return;
+      }
 
       if (tokens.length < 2) {
-        currentChain = null;
-        currentChainMode = null;
-        graphState = null;
+        clearActiveModels();
         resultsSection.hidden = true;
         var sentenceUnit = sentenceIncludePunctuation.checked ? 'character' : 'letter';
         showError(
@@ -1400,18 +1672,14 @@
       try {
         tokens = Markov.parseNumberSequence(sequenceInput.value, numParseMode);
       } catch (parseErr) {
-        currentChain = null;
-        currentChainMode = null;
-        graphState = null;
+        clearActiveModels();
         resultsSection.hidden = true;
         showError(inputError, parseErr.message);
         return;
       }
 
       if (tokens.length < 2) {
-        currentChain = null;
-        currentChainMode = null;
-        graphState = null;
+        clearActiveModels();
         resultsSection.hidden = true;
         var unit = numParseMode === 'digits' ? 'digit' : 'number';
         showError(
@@ -1432,9 +1700,7 @@
       tokens = Markov.parseSequence(sequenceInput.value);
 
       if (tokens.length < 2) {
-        currentChain = null;
-        currentChainMode = null;
-        graphState = null;
+        clearActiveModels();
         resultsSection.hidden = true;
         showError(
           inputError,
@@ -1449,16 +1715,19 @@
     }
 
     try {
-      currentChain = Markov.buildMarkovChain(tokens);
+      var chain = Markov.buildMarkovChain(tokens);
+      clearActiveModels();
+      currentChain = chain;
       currentChainMode = inputMode;
+      currentOrder = 1;
     } catch (err) {
-      currentChain = null;
-      currentChainMode = null;
+      clearActiveModels();
       resultsSection.hidden = true;
       showError(inputError, err.message);
       return;
     }
 
+    setOrderKLayout(false);
     renderSummary(currentChain);
     renderGraph(currentChain);
     renderMatrixTable(countMatrixContainer, currentChain, 'count');
@@ -1493,20 +1762,48 @@
     });
   }
 
+  sentenceOrderSelect.addEventListener('change', function () {
+    if (inputMode !== 'sentence') return;
+    if (
+      sequenceInput.value.trim().length > 0 &&
+      (currentChainMode === 'sentence' || hasGeneratedSentence)
+    ) {
+      generateFromInput();
+    } else if (getSentenceOrder() === 1) {
+      setOrderKLayout(false);
+      if (currentOrderKModel) {
+        clearActiveModels();
+        resultsSection.hidden = true;
+      }
+    }
+  });
+
   sentenceIgnoreCase.addEventListener('change', function () {
-    if (inputMode === 'sentence' && sequenceInput.value.trim().length > 0 && currentChain) {
+    if (
+      inputMode === 'sentence' &&
+      sequenceInput.value.trim().length > 0 &&
+      (currentChainMode === 'sentence' || hasGeneratedSentence)
+    ) {
       generateFromInput();
     }
   });
 
   sentenceIncludePunctuation.addEventListener('change', function () {
-    if (inputMode === 'sentence' && sequenceInput.value.trim().length > 0 && currentChain) {
+    if (
+      inputMode === 'sentence' &&
+      sequenceInput.value.trim().length > 0 &&
+      (currentChainMode === 'sentence' || hasGeneratedSentence)
+    ) {
       generateFromInput();
     }
   });
 
   sentenceIncludeSpaces.addEventListener('change', function () {
-    if (inputMode === 'sentence' && sequenceInput.value.trim().length > 0 && currentChain) {
+    if (
+      inputMode === 'sentence' &&
+      sequenceInput.value.trim().length > 0 &&
+      (currentChainMode === 'sentence' || hasGeneratedSentence)
+    ) {
       generateFromInput();
     }
   });
@@ -1527,10 +1824,10 @@
 
   clearBtn.addEventListener('click', function () {
     sequenceInput.value = '';
-    currentChain = null;
-    currentChainMode = null;
-    lastStationary = null;
-    graphState = null;
+    simStartContextInput.value = '';
+    hasGeneratedSentence = false;
+    clearActiveModels();
+    setOrderKLayout(false);
     hideError(inputError);
     resultsSection.hidden = true;
     sequenceInput.focus();

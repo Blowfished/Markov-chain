@@ -529,6 +529,205 @@ test('sortStationaryIndices orders states from most to least common with determi
   assert.deepStrictEqual(noisyTieOrder, [1, 2, 0, 3]);
 });
 
+// 17. Order-k model: context counts on a small string
+test('buildOrderKModel builds sparse context counts accurately on small strings', function () {
+  var tokens = Markov.parseSentenceLetters('ababc');
+  var model = Markov.buildOrderKModel(tokens, 2);
+
+  assert.strictEqual(model.order, 2);
+  assert.strictEqual(model.tokenCount, 5);
+  assert.strictEqual(model.transitionCount, 3);
+  assert.strictEqual(model.contextCount, 2);
+  assert.deepStrictEqual(model.contexts, ['ab', 'ba']);
+  assert.strictEqual(Object.getPrototypeOf(model.transitions), null);
+
+  // 'ab' -> 'a' (1), 'c' (1); 'ba' -> 'b' (1)
+  assert.strictEqual(model.transitions['ab'].total, 2);
+  assert.strictEqual(model.transitions['ab'].counts['a'], 1);
+  assert.strictEqual(model.transitions['ab'].counts['c'], 1);
+  assert.deepStrictEqual(model.transitions['ab'].nextTokens, ['a', 'c']);
+
+  assert.strictEqual(model.transitions['ba'].total, 1);
+  assert.strictEqual(model.transitions['ba'].counts['b'], 1);
+  assert.deepStrictEqual(model.transitions['ba'].nextTokens, ['b']);
+  assert.strictEqual(model.transitions['bc'], undefined);
+
+  // 1 of 2 contexts ('ba') has only 1 possible next character
+  assert.strictEqual(model.singleContinuationCount, 1);
+  assertClose(model.singleContinuationRate, 0.5, 'singleContinuationRate');
+
+  // Order 3 on 'banana': all 3 contexts have a single continuation
+  var bananaModel = Markov.buildOrderKModel(Markov.parseSentenceLetters('banana'), 3);
+  assert.strictEqual(bananaModel.contextCount, 3);
+  assert.strictEqual(bananaModel.transitions['ban'].counts['a'], 1);
+  assert.strictEqual(bananaModel.transitions['ana'].counts['n'], 1);
+  assert.strictEqual(bananaModel.transitions['nan'].counts['a'], 1);
+  assert.strictEqual(bananaModel.singleContinuationCount, 3);
+  assertClose(bananaModel.singleContinuationRate, 1, 'banana singleContinuationRate');
+});
+
+// 18. Order-k model: k = 1 counts match buildMarkovChain
+test('buildOrderKModel with k = 1 matches buildMarkovChain counts exactly', function () {
+  var tokens = Markov.parseSentenceLetters(Markov.EXAMPLE_SENTENCE, {
+    ignoreCase: true,
+    includePunctuation: true,
+    includeSpaces: true
+  });
+  var chain = Markov.buildMarkovChain(tokens);
+  var model = Markov.buildOrderKModel(tokens, 1, { includeSpaces: true });
+
+  assert.strictEqual(model.transitionCount, chain.transitionCount);
+
+  for (var i = 0; i < chain.stateCount; i++) {
+    var fromState = chain.states[i];
+    var rowTotal = chain.rowTotals[i];
+    var entry = model.transitions[fromState];
+
+    if (rowTotal === 0) {
+      assert.strictEqual(
+        entry,
+        undefined,
+        'Terminal state "' + fromState + '" should not appear in sparse transitions map'
+      );
+    } else {
+      assert(entry, 'Expected context "' + fromState + '" in order-1 model');
+      assert.strictEqual(entry.total, rowTotal, 'Row total mismatch for "' + fromState + '"');
+      for (var j = 0; j < chain.stateCount; j++) {
+        var toState = chain.states[j];
+        var expectedCount = Markov.getCount(chain, fromState, toState);
+        var actualCount = entry.counts[toState] || 0;
+        assert.strictEqual(
+          actualCount,
+          expectedCount,
+          'Count mismatch for "' + fromState + '" -> "' + toState + '"'
+        );
+      }
+    }
+  }
+});
+
+// 19. Order-k generation: deterministic sampling with a fake rng
+test('generateOrderK samples deterministically in proportion to counts with a fake rng', function () {
+  // 'ababcaba' -> contexts:
+  // 'ab': 'a' (2), 'c' (1) [total 3: [0, 2/3) => 'a', [2/3, 1) => 'c']
+  // 'ba': 'b' (1)
+  // 'bc': 'a' (1)
+  // 'ca': 'b' (1)
+  var tokens = Markov.parseSentenceLetters('ababcaba');
+  var model = Markov.buildOrderKModel(tokens, 2);
+
+  var rolls = [0.1, 0.0, 0.8, 0.0, 0.0, 0.5];
+  var cursor = 0;
+  var rng = function () {
+    return rolls[cursor++];
+  };
+
+  var res = Markov.generateOrderK(model, 'ab', 6, rng);
+  assert.deepStrictEqual(res.path, ['a', 'b', 'a', 'b', 'c', 'a', 'b', 'a']);
+  assert.strictEqual(res.text, 'ababcaba');
+  assert.strictEqual(res.lengthGenerated, 6);
+  assert.strictEqual(res.restarts, 0);
+  assert.strictEqual(res.randomStart, false);
+  assert.strictEqual(cursor, 6);
+
+  // Blank/null startContext selects a random context using rng
+  var randRolls = [0.6, 0.0, 0.9];
+  var rCursor = 0;
+  var randRng = function () {
+    return randRolls[rCursor++];
+  };
+  // model.contexts sorted: ['ab', 'ba', 'bc', 'ca'] -> floor(0.6 * 4) = 2 => 'bc'
+  // Step 1 (0.0): 'bc' -> 'a' (window 'ca')
+  // Step 2 (0.9): 'ca' -> 'b' (window 'ab')
+  var randRes = Markov.generateOrderK(model, '', 2, randRng);
+  assert.deepStrictEqual(randRes.startContext, ['b', 'c']);
+  assert.strictEqual(randRes.randomStart, true);
+  assert.strictEqual(randRes.text, 'bcab');
+  assert.strictEqual(randRes.restarts, 0);
+
+  // Unseen startContext throws a clear error
+  assert.throws(function () {
+    Markov.generateOrderK(model, 'zz', 5, function () {
+      return 0;
+    });
+  }, /not seen/i);
+});
+
+// 20. Order-k generation: dead-end restart with and without spaces
+test('generateOrderK handles dead-end contexts by restarting and reporting restart count', function () {
+  // Without spaces: 'abc' at k = 2 has only 'ab' -> 'c'; 'bc' is a dead end
+  var noSpaceModel = Markov.buildOrderKModel(['a', 'b', 'c'], 2);
+  var resNoSpace = Markov.generateOrderK(noSpaceModel, 'ab', 4, function () {
+    return 0;
+  });
+  // 'ab' -> 'c' (1), dead end 'bc' -> restart 'ab' (2,3), 'ab' -> 'c' (4)
+  assert.strictEqual(resNoSpace.restarts, 1);
+  assert.strictEqual(resNoSpace.lengthGenerated, 4);
+  assert.deepStrictEqual(resNoSpace.path, ['a', 'b', 'c', 'a', 'b', 'c']);
+  assert.strictEqual(resNoSpace.text, 'abcabc');
+
+  // With spaces enabled: dead end appends SPACE_SYMBOL before restarting
+  var spaceModel = Markov.buildOrderKModel(['a', 'b', 'c'], 2, { includeSpaces: true });
+  var resSpace = Markov.generateOrderK(spaceModel, 'ab', 9, function () {
+    return 0;
+  });
+  // 'ab' -> 'c' (1), restart #1 -> '␣','a','b' (2,3,4), 'ab' -> 'c' (5),
+  // restart #2 -> '␣','a','b' (6,7,8), 'ab' -> 'c' (9)
+  assert.strictEqual(resSpace.restarts, 2);
+  assert.strictEqual(resSpace.lengthGenerated, 9);
+  assert.strictEqual(resSpace.path[3], Markov.SPACE_SYMBOL);
+  assert.strictEqual(resSpace.path[7], Markov.SPACE_SYMBOL);
+  assert.strictEqual(resSpace.text, 'abc abc abc');
+
+  // Sentence with spaces parsed via parseSentenceLetters auto-enables space insertion on dead end
+  var sentTokens = Markov.parseSentenceLetters('cat dog', {
+    ignoreCase: true,
+    includeSpaces: true
+  });
+  var sentModel = Markov.buildOrderKModel(sentTokens, 2);
+  assert.strictEqual(sentModel.includeSpaces, true);
+  // Start at 'do' -> 'g' (dead end 'og'), restart picks index 1 ('ca') when r = 0.25 (5 contexts)
+  var sentRes = Markov.generateOrderK(sentModel, 'do', 5, function () {
+    return 0.25;
+  });
+  assert.strictEqual(sentRes.restarts, 1);
+  assert.strictEqual(sentRes.lengthGenerated, 5);
+  assert.strictEqual(sentRes.path[3], Markov.SPACE_SYMBOL);
+  assert.strictEqual(sentRes.text, 'dog cat');
+});
+
+// 21. Order-k model: rejects inputs that are too short or invalid k
+test('buildOrderKModel throws clear errors when input is too short or order is invalid', function () {
+  assert.throws(function () {
+    Markov.buildOrderKModel([], 1);
+  }, /more than 1/i);
+
+  assert.throws(function () {
+    Markov.buildOrderKModel(['a'], 1);
+  }, /more than 1/i);
+
+  assert.throws(function () {
+    Markov.buildOrderKModel(['a', 'b', 'c'], 3);
+  }, /more than 3/i);
+
+  assert.throws(function () {
+    Markov.buildOrderKModel(['a', 'b'], 4);
+  }, /more than 4/i);
+
+  assert.throws(function () {
+    Markov.buildOrderKModel(['a', 'b', 'c', 'd'], 0);
+  }, /positive integer/i);
+
+  assert.throws(function () {
+    Markov.buildOrderKModel(['a', 'b', 'c', 'd'], 2.5);
+  }, /positive integer/i);
+
+  // Exact minimum length (k + 1) succeeds
+  var minModel = Markov.buildOrderKModel(['a', 'b', 'c', 'd'], 3);
+  assert.strictEqual(minModel.contextCount, 1);
+  assert.strictEqual(minModel.transitions['abc'].counts['d'], 1);
+});
+
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed.');
 if (failed > 0) {
   process.exit(1);
