@@ -286,28 +286,40 @@ test('State distribution treats no-outgoing states as staying in themselves only
   assert.strictEqual(chain.probRowTotals[endIdx], 0);
 });
 
-// 11. Sentence mode letter extraction & Markov chain construction
-test('Sentence mode extracts letters cleanly and builds valid letter Markov chain', function () {
+// 11. Sentence mode character extraction & Markov chain construction
+test('Sentence mode extracts letters, punctuation, and other characters cleanly', function () {
+  // Default includes punctuation, digits, and symbols
   assert.deepStrictEqual(
-    Markov.parseSentenceLetters('Hello, World! 123'),
+    Markov.parseSentenceLetters('Hello, World? 123!'),
+    ['h', 'e', 'l', 'l', 'o', ',', 'w', 'o', 'r', 'l', 'd', '?', '1', '2', '3', '!']
+  );
+
+  // Can still opt into letters-only mode via includePunctuation: false
+  assert.deepStrictEqual(
+    Markov.parseSentenceLetters('Hello, World! 123', { includePunctuation: false }),
     ['h', 'e', 'l', 'l', 'o', 'w', 'o', 'r', 'l', 'd']
   );
 
   assert.deepStrictEqual(
-    Markov.parseSentenceLetters('AbA!', { ignoreCase: false }),
-    ['A', 'b', 'A']
+    Markov.parseSentenceLetters("Don't stop!", { ignoreCase: false }),
+    ['D', 'o', 'n', "'", 't', 's', 't', 'o', 'p', '!']
   );
 
   assert.deepStrictEqual(
-    Markov.parseSentenceLetters('  hi   there! ', { ignoreCase: true, includeSpaces: true }),
-    ['h', 'i', '\u2423', 't', 'h', 'e', 'r', 'e']
+    Markov.parseSentenceLetters('  hi,   there? ', { ignoreCase: true, includeSpaces: true }),
+    ['h', 'i', ',', '\u2423', 't', 'h', 'e', 'r', 'e', '?']
   );
 
-  assert.deepStrictEqual(Markov.parseSentenceLetters('12345 !@#'), []);
+  assert.deepStrictEqual(
+    Markov.parseSentenceLetters('12345 !@#', { includePunctuation: false }),
+    []
+  );
+  assert.deepStrictEqual(Markov.parseSentenceLetters('   \t\n  '), []);
 
-  var letters = Markov.parseSentenceLetters(Markov.EXAMPLE_SENTENCE);
-  var chain = Markov.buildMarkovChain(letters);
-  assert.strictEqual(chain.transitionCount, letters.length - 1);
+  var chars = Markov.parseSentenceLetters(Markov.EXAMPLE_SENTENCE);
+  var chain = Markov.buildMarkovChain(chars);
+  assert.strictEqual(chain.transitionCount, chars.length - 1);
+  assert.strictEqual(chain.indexByState['.'] !== undefined, true);
   assertRowsSumToOne(chain);
 });
 
@@ -422,6 +434,39 @@ test('Converged state vector handles absorbing and periodic chains accurately', 
   for (var j = 0; j < 3; j++) {
     assert(Math.abs(stat3.vector[j] - 1 / 3) < 1e-8);
   }
+});
+
+// 14. Sentence walk formatting
+test('Sentence mode walk formats path as readable text with spaces restored', function () {
+  assert.strictEqual(
+    Markov.formatWalkAsSentence(['s', 'h', 'e', 's', 'e', 'l', 'l', 's']),
+    'shesells'
+  );
+  assert.strictEqual(
+    Markov.formatWalkAsSentence(['S', 'h', 'e', Markov.SPACE_SYMBOL, 's', 'e', 'l', 'l', 's']),
+    'She sells'
+  );
+  assert.strictEqual(
+    Markov.formatWalkAsSentence([
+      'H', 'i', ',', Markov.SPACE_SYMBOL, 'o', 'k', '?'
+    ]),
+    'Hi, ok?'
+  );
+  assert.strictEqual(Markov.formatWalkAsSentence([]), '');
+  assert.strictEqual(Markov.formatWalkAsSentence(null), '');
+
+  var tokens = Markov.parseSentenceLetters('hi to hi', {
+    ignoreCase: true,
+    includeSpaces: true
+  });
+  var chain = Markov.buildMarkovChain(tokens);
+  var walk = Markov.simulateWalk(chain, 'h', 5, function () {
+    return 0;
+  });
+  var sentence = Markov.formatWalkAsSentence(walk.path);
+  assert.strictEqual(sentence.indexOf(Markov.SPACE_SYMBOL), -1);
+  assert.strictEqual(sentence.length, walk.path.length);
+  assert.strictEqual(sentence, 'hi hi ');
 });
 
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed.');

@@ -14,6 +14,7 @@
   var EXAMPLE_NUMBERS = '1, 2, 3, 2, 10, 3, 1, 2, 10, 1, 1, 3, 2';
   var EXAMPLE_DIGITS = '3.141592653589793238462643383279';
   var EXAMPLE_SENTENCE = 'She sells seashells by the seashore.';
+  var SPACE_SYMBOL = '\u2423';
   var NUMERIC_TOKEN_RE = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/;
 
   /**
@@ -44,13 +45,14 @@
   }
 
   /**
-   * Extract a sequence of letters from an English sentence/text for letter-level
-   * Markov chain analysis.
+   * Extract a sequence of characters from an English sentence/text for
+   * character-level Markov chain analysis.
    *
    * @param {string} text
    * @param {object} [options]
    * @param {boolean} [options.ignoreCase=true] Convert letters to lowercase
    * @param {boolean} [options.includeSpaces=false] Include collapsed word spaces as '␣'
+   * @param {boolean} [options.includePunctuation=true] Include punctuation, digits, and other symbols
    * @returns {string[]}
    */
   function parseSentenceLetters(text, options) {
@@ -60,7 +62,10 @@
     var opts = options || {};
     var ignoreCase = opts.ignoreCase !== undefined ? Boolean(opts.ignoreCase) : true;
     var includeSpaces = Boolean(opts.includeSpaces);
+    var includePunctuation =
+      opts.includePunctuation !== undefined ? Boolean(opts.includePunctuation) : true;
     var letterRe = /\p{L}/u;
+    var otherCharRe = /[\p{P}\p{N}\p{S}]/u;
     var spaceRe = /\s/;
     var chars = Array.from(text);
     var result = [];
@@ -69,14 +74,16 @@
       var ch = chars[i];
       if (letterRe.test(ch)) {
         result.push(ignoreCase ? ch.toLowerCase() : ch);
+      } else if (includePunctuation && otherCharRe.test(ch)) {
+        result.push(ch);
       } else if (includeSpaces && spaceRe.test(ch)) {
-        if (result.length > 0 && result[result.length - 1] !== '\u2423') {
-          result.push('\u2423');
+        if (result.length > 0 && result[result.length - 1] !== SPACE_SYMBOL) {
+          result.push(SPACE_SYMBOL);
         }
       }
     }
 
-    if (includeSpaces && result.length > 0 && result[result.length - 1] === '\u2423') {
+    if (includeSpaces && result.length > 0 && result[result.length - 1] === SPACE_SYMBOL) {
       result.pop();
     }
 
@@ -394,6 +401,25 @@
       stoppedAt: null,
       stopReason: null
     };
+  }
+
+  /**
+   * Format a simulated walk path from Sentence mode as readable text,
+   * converting space state symbols ('␣') back into regular spaces.
+   *
+   * @param {string[]} path
+   * @returns {string}
+   */
+  function formatWalkAsSentence(path) {
+    if (!Array.isArray(path) || path.length === 0) {
+      return '';
+    }
+    var out = '';
+    for (var i = 0; i < path.length; i++) {
+      var token = String(path[i]);
+      out += token === SPACE_SYMBOL ? ' ' : token;
+    }
+    return out;
   }
 
   /**
@@ -727,6 +753,7 @@
     EXAMPLE_NUMBERS: EXAMPLE_NUMBERS,
     EXAMPLE_DIGITS: EXAMPLE_DIGITS,
     EXAMPLE_SENTENCE: EXAMPLE_SENTENCE,
+    SPACE_SYMBOL: SPACE_SYMBOL,
     parseSequence: parseSequence,
     parseNumberSequence: parseNumberSequence,
     parseSentenceLetters: parseSentenceLetters,
@@ -735,6 +762,7 @@
     getProbability: getProbability,
     sampleNextIndex: sampleNextIndex,
     simulateWalk: simulateWalk,
+    formatWalkAsSentence: formatWalkAsSentence,
     computeStateDistribution: computeStateDistribution,
     computeStationaryDistribution: computeStationaryDistribution,
     formatProbability: formatProbability

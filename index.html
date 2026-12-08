@@ -89,6 +89,10 @@
             <span>Ignore case (convert letters to lowercase)</span>
           </label>
           <label class="checkbox-label">
+            <input type="checkbox" id="sentence-include-punctuation" checked>
+            <span>Include punctuation &amp; other characters (<code>,</code>, <code>?</code>, <code>!</code>, digits, etc.)</span>
+          </label>
+          <label class="checkbox-label">
             <input type="checkbox" id="sentence-include-spaces">
             <span>Include spaces between words (<code>&#9251;</code>)</span>
           </label>
@@ -255,7 +259,7 @@
         <section class="card simulator-card" aria-labelledby="sim-heading">
           <div class="card-header">
             <h2 id="sim-heading">Random Walk Simulator</h2>
-            <p class="helper-text">
+            <p id="sim-helper" class="helper-text">
               Choose a starting state and number of transitions to sample a path using the estimated probabilities.
             </p>
           </div>

@@ -1013,6 +1013,22 @@ input[type="number"]:focus {
   overflow-y: auto;
 }
 
+.sim-path.is-sentence-output {
+  display: block;
+  padding: 1rem 1.15rem;
+}
+
+.sim-sentence-text {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 1.05rem;
+  line-height: 1.65;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 .walk-step {
   display: inline-flex;
   align-items: center;

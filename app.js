@@ -16,6 +16,7 @@
   var numberModeRadios = document.querySelectorAll('input[name="number-parse-mode"]');
   var sentenceOptionsEl = document.getElementById('sentence-options');
   var sentenceIgnoreCase = document.getElementById('sentence-ignore-case');
+  var sentenceIncludePunctuation = document.getElementById('sentence-include-punctuation');
   var sentenceIncludeSpaces = document.getElementById('sentence-include-spaces');
   var inputHeading = document.getElementById('input-heading');
   var inputHelper = document.getElementById('input-helper');
@@ -52,6 +53,7 @@
   var distSummary = document.getElementById('dist-summary');
   var distTableContainer = document.getElementById('dist-table-container');
 
+  var simHelper = document.getElementById('sim-helper');
   var simForm = document.getElementById('sim-form');
   var simStartSelect = document.getElementById('sim-start');
   var simStepsInput = document.getElementById('sim-steps');
@@ -62,6 +64,7 @@
 
   // Application state
   var currentChain = null;
+  var currentChainMode = null; // 'sequence' | 'numbers' | 'sentence' | null
   var graphState = null;
   var inputMode = 'sequence'; // 'sequence' | 'numbers' | 'sentence'
 
@@ -197,10 +200,10 @@
 
     clearChildren(inputHelper);
     if (isSentence) {
-      inputHeading.textContent = 'English Sentence (Letter Transitions)';
+      inputHeading.textContent = 'English Sentence (Character Transitions)';
       inputHelper.appendChild(
         document.createTextNode(
-          'Type or paste any English sentence or paragraph. Every letter becomes a state and consecutive letters form the Markov transitions (punctuation and digits are ignored).'
+          'Type or paste any English sentence or paragraph. Every character (letters, punctuation like commas or question marks, digits, and optionally spaces) becomes a state and consecutive characters form the Markov transitions.'
         )
       );
       sequenceInput.setAttribute(
@@ -1203,6 +1206,23 @@
     simOutput.hidden = true;
     clearChildren(simStatus);
     clearChildren(simPath);
+
+    var isSentence = currentChainMode === 'sentence';
+    simPath.classList.toggle('is-sentence-output', isSentence);
+    simPath.setAttribute(
+      'aria-label',
+      isSentence ? 'Simulated sentence' : 'Simulated state walk'
+    );
+
+    if (isSentence) {
+      var hasSpaces = chain.indexByState[Markov.SPACE_SYMBOL] !== undefined;
+      simHelper.textContent = hasSpaces
+        ? 'Choose a starting character and number of transitions to generate a simulated sentence using the estimated probabilities.'
+        : 'Choose a starting character and number of transitions to generate a simulated sentence using the estimated probabilities. Enable "Include spaces between words" above to include word spacing.';
+    } else {
+      simHelper.textContent =
+        'Choose a starting state and number of transitions to sample a path using the estimated probabilities.';
+    }
   }
 
   function runSimulation() {
@@ -1259,20 +1279,32 @@
     }
     simStatus.appendChild(banner);
 
-    for (var i = 0; i < result.path.length; i++) {
-      if (i > 0) {
-        simPath.appendChild(createEl('span', 'walk-arrow', '\u2192'));
-      }
+    var isSentence = currentChainMode === 'sentence';
+    simPath.classList.toggle('is-sentence-output', isSentence);
+    simPath.setAttribute(
+      'aria-label',
+      isSentence ? 'Simulated sentence' : 'Simulated state walk'
+    );
 
-      var stepEl = createEl('span', 'walk-step');
-      if (i === 0) stepEl.classList.add('is-start');
-      if (result.stoppedEarly && i === result.path.length - 1) {
-        stepEl.classList.add('is-stopped');
-      }
+    if (isSentence) {
+      var sentenceText = Markov.formatWalkAsSentence(result.path);
+      simPath.appendChild(createEl('p', 'sim-sentence-text', sentenceText));
+    } else {
+      for (var i = 0; i < result.path.length; i++) {
+        if (i > 0) {
+          simPath.appendChild(createEl('span', 'walk-arrow', '\u2192'));
+        }
 
-      stepEl.appendChild(createEl('span', 'walk-step-idx', String(i)));
-      stepEl.appendChild(document.createTextNode(result.path[i]));
-      simPath.appendChild(stepEl);
+        var stepEl = createEl('span', 'walk-step');
+        if (i === 0) stepEl.classList.add('is-start');
+        if (result.stoppedEarly && i === result.path.length - 1) {
+          stepEl.classList.add('is-stopped');
+        }
+
+        stepEl.appendChild(createEl('span', 'walk-step-idx', String(i)));
+        stepEl.appendChild(document.createTextNode(result.path[i]));
+        simPath.appendChild(stepEl);
+      }
     }
 
     simOutput.hidden = false;
@@ -1289,20 +1321,27 @@
     if (inputMode === 'sentence') {
       tokens = Markov.parseSentenceLetters(sequenceInput.value, {
         ignoreCase: sentenceIgnoreCase.checked,
+        includePunctuation: sentenceIncludePunctuation.checked,
         includeSpaces: sentenceIncludeSpaces.checked
       });
 
       if (tokens.length < 2) {
         currentChain = null;
+        currentChainMode = null;
         graphState = null;
         resultsSection.hidden = true;
+        var sentenceUnit = sentenceIncludePunctuation.checked ? 'character' : 'letter';
         showError(
           inputError,
           tokens.length === 0
-            ? 'Please enter an English sentence containing at least 2 letters.'
-            : 'Found only 1 letter ("' +
+            ? 'Please enter an English sentence containing at least 2 ' + sentenceUnit + 's.'
+            : 'Found only 1 ' +
+                sentenceUnit +
+                ' ("' +
                 tokens[0] +
-                '"). Please enter a sentence with at least 2 letters to observe transitions.'
+                '"). Please enter a sentence with at least 2 ' +
+                sentenceUnit +
+                's to observe transitions.'
         );
         return;
       }
@@ -1312,6 +1351,7 @@
         tokens = Markov.parseNumberSequence(sequenceInput.value, numParseMode);
       } catch (parseErr) {
         currentChain = null;
+        currentChainMode = null;
         graphState = null;
         resultsSection.hidden = true;
         showError(inputError, parseErr.message);
@@ -1320,6 +1360,7 @@
 
       if (tokens.length < 2) {
         currentChain = null;
+        currentChainMode = null;
         graphState = null;
         resultsSection.hidden = true;
         var unit = numParseMode === 'digits' ? 'digit' : 'number';
@@ -1342,6 +1383,7 @@
 
       if (tokens.length < 2) {
         currentChain = null;
+        currentChainMode = null;
         graphState = null;
         resultsSection.hidden = true;
         showError(
@@ -1358,8 +1400,10 @@
 
     try {
       currentChain = Markov.buildMarkovChain(tokens);
+      currentChainMode = inputMode;
     } catch (err) {
       currentChain = null;
+      currentChainMode = null;
       resultsSection.hidden = true;
       showError(inputError, err.message);
       return;
@@ -1405,6 +1449,12 @@
     }
   });
 
+  sentenceIncludePunctuation.addEventListener('change', function () {
+    if (inputMode === 'sentence' && sequenceInput.value.trim().length > 0 && currentChain) {
+      generateFromInput();
+    }
+  });
+
   sentenceIncludeSpaces.addEventListener('change', function () {
     if (inputMode === 'sentence' && sequenceInput.value.trim().length > 0 && currentChain) {
       generateFromInput();
@@ -1428,6 +1478,7 @@
   clearBtn.addEventListener('click', function () {
     sequenceInput.value = '';
     currentChain = null;
+    currentChainMode = null;
     graphState = null;
     hideError(inputError);
     resultsSection.hidden = true;
